@@ -1,0 +1,90 @@
+name: Test
+
+# Runs the Worker locally and installs every agent for real, as a user would,
+# on throwaway machines, with a made-up token. Metrics and events stay on the
+# machine; an agent that asks the SecuryBlack API for work is turned away.
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+  BASE: http://127.0.0.1:8786
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm test
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { agent: oxipulse, service: oxipulse, args: "--endpoint http://127.0.0.1:4317 --token test" }
+          - { agent: ferrosentry, service: ferro-sentry, args: "--mode agent --token test" }
+          - { agent: cromoforge, service: cromoforge, args: "--token test" }
+          - { agent: cupraflow, service: cupraflow, args: "--token test" }
+          - { agent: titanvault, service: titanvault, args: "" }
+          - { agent: linux, service: securyblack-agent, args: "--token test --agents none --endpoint http://127.0.0.1:1" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm install --no-audit --no-fund
+      - name: Install ${{ matrix.agent }}
+        run: |
+          npx wrangler dev --port 8786 --ip 127.0.0.1 > wrangler.log 2>&1 &
+          curl -s -o /dev/null --retry 30 --retry-delay 1 --retry-connrefused "$BASE/"
+          set -o pipefail
+          curl -fsSL "$BASE/${{ matrix.agent }}" | sudo bash -s -- ${{ matrix.args }}
+      - name: The service stays up
+        run: |
+          sleep 15
+          sudo systemctl status --no-pager "${{ matrix.service }}" || true
+          sudo journalctl --no-pager -n 30 -u "${{ matrix.service }}"
+          systemctl is-active "${{ matrix.service }}"
+          test "$(systemctl show -p NRestarts --value "${{ matrix.service }}")" = 0
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { agent: oxipulse, service: OxiPulse, args: "-Endpoint http://127.0.0.1:4317 -Token test" }
+          - { agent: ferrosentry, service: FerroSentry, args: "-Mode agent -Endpoint http://127.0.0.1:4317 -Token test" }
+          - { agent: cromoforge, service: CromoForge, args: "-Token test" }
+          - { agent: cupraflow, service: CupraFlow, args: "-Token test" }
+          - { agent: titanvault, service: TitanVault, args: "" }
+          - { agent: windows, service: NexusAgent, args: "-Token test -Agents none -Endpoint http://127.0.0.1:1" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with: { node-version: 24 }
+      - run: npm install --no-audit --no-fund
+      # Windows PowerShell 5.1, the one every Windows Server has.
+      - name: Install ${{ matrix.agent }}
+        shell: powershell
+        run: |
+          Start-Process cmd.exe -ArgumentList '/c npx wrangler dev --port 8786 --ip 127.0.0.1 > wrangler.log 2>&1' -WindowStyle Hidden
+          foreach ($i in 1..40) { try { Invoke-RestMethod "$env:BASE/" -UseBasicParsing | Out-Null; break } catch { Start-Sleep 1 } }
+          & ([scriptblock]::Create((irm "$env:BASE/${{ matrix.agent }}" -UseBasicParsing))) ${{ matrix.args }}
+      - name: The service stays up
+        shell: powershell
+        run: |
+          Start-Sleep 15
+          $s = Get-Service '${{ matrix.service }}'
+          $s | Format-List Name, Status, StartType
+          Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager' } -MaxEvents 10 -ErrorAction SilentlyContinue | Format-List TimeCreated, Message
+          if ($s.Status -ne 'Running') { exit 1 }
