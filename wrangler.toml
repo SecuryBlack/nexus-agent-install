@@ -2,12 +2,33 @@ name = "nexus-agent-install"
 main = "src/index.js"
 compatibility_date = "2025-01-01"
 
-# The panel generates install.securyblack.com/linux and /windows; this Worker
-# answers every path (Windows is picked by User-Agent or the path).
+# One installer for every agent: /oxipulse, /ferrosentry... The panel generates
+# /linux and /windows, which are Nexus Agent.
 [[routes]]
 pattern = "install.securyblack.com/*"
 zone_name = "securyblack.com"
 
+# One dataset per agent, shared with the old install.<agent>.dev Workers.
 [[analytics_engine_datasets]]
 binding = "INSTALLS"
 dataset = "nexusagent_installs"
+
+[[analytics_engine_datasets]]
+binding = "INSTALLS_OXIPULSE"
+dataset = "oxipulse_installs"
+
+[[analytics_engine_datasets]]
+binding = "INSTALLS_FERROSENTRY"
+dataset = "ferrosentry_installs"
+
+[[analytics_engine_datasets]]
+binding = "INSTALLS_CROMOFORGE"
+dataset = "cromoforge_installs"
+
+[[analytics_engine_datasets]]
+binding = "INSTALLS_CUPRAFLOW"
+dataset = "cupraflow_installs"
+
+[[analytics_engine_datasets]]
+binding = "INSTALLS_TITANVAULT"
+dataset = "titanvault_installs"
